@@ -8,17 +8,15 @@ from disk_map.scanner import Node, flatten_dirs
 from disk_map.utils import format_bytes
 
 
+def _safe_csv_text(value: str) -> str:
+    """Excel formül enjeksiyonunu önlemek için tehlikeli ön ekleri etkisizleştirir."""
+    if value and value[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
+
+
 def export_tree_csv(root: Node, dest: Path, limit: int = 500) -> Path:
     """En büyük klasör/dosyaları CSV olarak yazar."""
-    rows: list[tuple[str, str, int, str]] = []
-
-    def visit(n: Node, depth: int = 0) -> None:
-        kind = "klasör" if n.is_dir else "dosya"
-        rows.append((n.path, kind, n.size, format_bytes(n.size)))
-        if n.is_dir:
-            for child in sorted(n.children, key=lambda c: c.size, reverse=True):
-                visit(child, depth + 1)
-
     # Düz: önce kök çocukları + tüm klasörler, boyuta göre kes
     items: list[Node] = list(root.children)
     items.extend(flatten_dirs(root))
@@ -54,11 +52,11 @@ def export_tree_csv(root: Node, dest: Path, limit: int = 500) -> Path:
         for item in unique:
             writer.writerow(
                 [
-                    item.path,
+                    _safe_csv_text(item.path),
                     "klasör" if item.is_dir else "dosya",
                     item.size,
                     format_bytes(item.size),
-                    root.path,
+                    _safe_csv_text(root.path),
                     stamp,
                 ]
             )
