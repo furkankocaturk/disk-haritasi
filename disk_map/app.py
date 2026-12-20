@@ -23,7 +23,7 @@ from disk_map.filters import (
 from disk_map.recycle import send_to_recycle_bin
 from disk_map.scanner import DiskScanner, Node, ScanCancelled, flatten_dirs, remove_node
 from disk_map.settings import as_theme, load_settings, push_recent, save_settings
-from disk_map.shortcut import create_desktop_shortcut, shortcut_path
+from disk_map.shortcut import create_desktop_shortcut
 from disk_map.storage_panel import StoragePanel
 from disk_map.storage_stats import largest_files_for_category
 from disk_map.suggestions import find_suggestions
@@ -322,7 +322,6 @@ class DiskMapApp(ctk.CTk):
         self._apply_view_mode(self.view_mode_var.get())
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.after(100, self._focus_safe)
-        self.after(400, self._ensure_desktop_shortcut)
 
     def _focus_safe(self) -> None:
         try:
@@ -837,6 +836,8 @@ class DiskMapApp(ctk.CTk):
         self._start_scan()
 
     def _set_busy(self, busy: bool) -> None:
+        if not busy:
+            self._scan_thread = None
         self.scan_btn.configure(state="disabled" if busy else "normal")
         self.cancel_btn.configure(state="normal" if busy else "disabled")
         if busy:
@@ -852,6 +853,8 @@ class DiskMapApp(ctk.CTk):
         save_settings(self._settings)
 
     def _start_scan(self) -> None:
+        if self._scan_thread is not None:
+            return
         path = self.path_var.get().strip().strip('"')
         if not path:
             messagebox.showwarning("Disk Haritası", "Bir klasör yolu gir.")
@@ -859,16 +862,18 @@ class DiskMapApp(ctk.CTk):
         if not Path(path).exists():
             messagebox.showerror("Disk Haritası", "Yol bulunamadı.")
             return
+        if not Path(path).is_dir():
+            messagebox.showerror("Disk Haritası", "Tarama için bir klasör seç.")
+            return
 
         self._set_busy(True)
         self._scan_started = time.time()
         self.status.configure(text="Taranıyor…")
         skip_heavy = bool(self.skip_heavy_var.get())
+        scanner = DiskScanner()
+        self._scanner = scanner
 
         def worker() -> None:
-            scanner = DiskScanner()
-            self._scanner = scanner
-
             def on_progress(current: str, files: int, dirs: int, skipped: int) -> None:
                 short = short_path(current, 56)
                 skip_bit = f" · {skipped} atlandı" if skipped else ""
@@ -889,7 +894,7 @@ class DiskMapApp(ctk.CTk):
                 self.after(0, self._on_scan_cancelled)
                 return
             except Exception as exc:  # noqa: BLE001
-                self.after(0, lambda: self._on_scan_error(exc))
+                self.after(0, lambda error=exc: self._on_scan_error(error))
                 return
 
             self.after(0, lambda: self._on_scan_done(root))
@@ -1442,17 +1447,6 @@ class DiskMapApp(ctk.CTk):
             "• Öneriler = node_modules, cache vb.\n"
             "• Kısayol = masaüstü simgesi oluştur",
         )
-
-    def _ensure_desktop_shortcut(self) -> None:
-        if self._settings.get("shortcut_created") and shortcut_path().exists():
-            return
-        try:
-            link = create_desktop_shortcut()
-            self._settings["shortcut_created"] = True
-            save_settings(self._settings)
-            self.status.configure(text=f"Masaüstü kısayolu hazır · {link.name}")
-        except Exception:  # noqa: BLE001
-            pass
 
     def _manual_shortcut(self) -> None:
         try:

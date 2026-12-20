@@ -71,7 +71,9 @@ class DiskScanner:
         skip_heavy: bool = False,
         skip_names: Iterable[str] | None = None,
     ) -> Node:
-        self.reset()
+        if self._cancel.is_set():
+            raise ScanCancelled()
+        self._seen_dirs.clear()
         root_path = Path(root).expanduser().resolve()
         if not root_path.exists():
             raise FileNotFoundError(f"Yol bulunamadı: {root_path}")
